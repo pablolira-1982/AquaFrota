@@ -1,0 +1,8 @@
+{
+  "name": "AquaFrota",
+  "description": "Plataforma SaaS de lavagem automóvel com agendamento online, gestão de frotas B2B, programa de fidelidade, painel operacional em tempo real e relatórios financeiros.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

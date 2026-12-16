@@ -1,0 +1,594 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Rede de Segurança Global (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitivas Globais de Identidade e Validação
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'pablowstl1982@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerified() && hasUserDoc() && userRole() == 'admin');
+    }
+
+    function isStaffOrAdmin() {
+      return isBootstrapAdmin() || (isVerified() && hasUserDoc() && userRole() in ['staff', 'admin']);
+    }
+
+    // 3. Validadores Estritos por Entidade
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'firstName', 'lastName', 'email', 'phone', 'role',
+          'preferredPaymentMethod', 'loyaltyPoints', 'referralCode', 'isActive',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'firstName', 'lastName', 'email', 'phone', 'role',
+          'preferredPaymentMethod', 'loyaltyPoints', 'referralCode', 'referredByCode',
+          'fleetId', 'specialty', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30
+        && data.role in ['client', 'staff', 'admin']
+        && data.preferredPaymentMethod in ['mbway', 'multibanco', 'card', 'fleet_invoice']
+        && data.loyaltyPoints is number && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 1000000
+        && data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24
+        && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 24))
+        && (!('fleetId' in data) || (data.fleetId is string && data.fleetId.size() <= 128))
+        && (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 100))
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'specialty', 'isActive', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120
+        && (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 100))
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCodeMap(data) {
+      return data.keys().hasAll(['code', 'ownerUid', 'ownerFirstName', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'ownerFirstName', 'createdAt'])
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 24
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerFirstName is string && data.ownerFirstName.size() >= 1 && data.ownerFirstName.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFleet(data) {
+      return data.keys().hasAll(['ownerUid', 'companyName', 'nif', 'contactEmail', 'monthlyLimitEur', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'companyName', 'nif', 'contactEmail', 'monthlyLimitEur', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 140
+        && data.nif is string && data.nif.size() >= 9 && data.nif.size() <= 20
+        && data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 160
+        && data.monthlyLimitEur is number && data.monthlyLimitEur >= 0 && data.monthlyLimitEur <= 1000000
+        && data.status in ['pending', 'active', 'suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll(['ownerUid', 'licensePlate', 'vehicleType', 'brandModel', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'fleetId', 'licensePlate', 'vehicleType', 'brandModel', 'color', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && (!('fleetId' in data) || (data.fleetId is string && data.fleetId.size() <= 128))
+        && data.licensePlate is string && data.licensePlate.size() >= 4 && data.licensePlate.size() <= 16
+        && data.vehicleType in ['ligeiro', 'suv', 'comercial', 'motociclo', 'pesado']
+        && data.brandModel is string && data.brandModel.size() >= 2 && data.brandModel.size() <= 100
+        && (!('color' in data) || (data.color is string && data.color.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll(['name', 'description', 'category', 'basePriceEur', 'durationMinutes', 'pointsReward', 'isActive'])
+        && data.keys().hasOnly(['name', 'description', 'category', 'basePriceEur', 'durationMinutes', 'pointsReward', 'isActive'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 300
+        && data.category in ['express', 'completa', 'detalhe', 'frota']
+        && data.basePriceEur is number && data.basePriceEur > 0 && data.basePriceEur <= 5000
+        && data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 600
+        && data.pointsReward is number && data.pointsReward >= 0 && data.pointsReward <= 5000
+        && data.isActive is bool;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'customerUid', 'customerName', 'segment', 'vehicleId', 'licensePlate', 'vehicleType',
+          'serviceId', 'serviceName', 'scheduledDate', 'scheduledSlot', 'status',
+          'paymentMethod', 'subtotalEur', 'discountEur', 'totalEur', 'pointsUsed',
+          'pointsEarned', 'hasReview', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerUid', 'customerName', 'segment', 'fleetId', 'vehicleId', 'licensePlate', 'vehicleType',
+          'serviceId', 'serviceName', 'assignedStaffUid', 'assignedStaffName', 'bayNumber',
+          'scheduledDate', 'scheduledSlot', 'status', 'paymentMethod', 'subtotalEur',
+          'discountEur', 'totalEur', 'voucherCode', 'pointsUsed', 'pointsEarned',
+          'hasReview', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.segment in ['individual', 'fleet']
+        && (!('fleetId' in data) || (data.fleetId is string && data.fleetId.size() <= 128))
+        && data.vehicleId is string && data.vehicleId.size() >= 1 && data.vehicleId.size() <= 128
+        && data.licensePlate is string && data.licensePlate.size() >= 4 && data.licensePlate.size() <= 16
+        && data.vehicleType in ['ligeiro', 'suv', 'comercial', 'motociclo', 'pesado']
+        && data.serviceId is string && data.serviceId.size() >= 1 && data.serviceId.size() <= 128
+        && data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 100
+        && (!('assignedStaffUid' in data) || (data.assignedStaffUid is string && data.assignedStaffUid.size() <= 128))
+        && (!('assignedStaffName' in data) || (data.assignedStaffName is string && data.assignedStaffName.size() <= 120))
+        && (!('bayNumber' in data) || (data.bayNumber is number && data.bayNumber >= 1 && data.bayNumber <= 20))
+        && data.scheduledDate is string && data.scheduledDate.size() == 10
+        && data.scheduledSlot is string && data.scheduledSlot.size() >= 4 && data.scheduledSlot.size() <= 10
+        && data.status in ['scheduled', 'waiting', 'washing', 'finishing', 'completed', 'cancelled']
+        && data.paymentMethod in ['mbway', 'multibanco', 'card', 'fleet_invoice']
+        && data.subtotalEur is number && data.subtotalEur >= 0 && data.subtotalEur <= 10000
+        && data.discountEur is number && data.discountEur >= 0 && data.discountEur <= 10000
+        && data.totalEur is number && data.totalEur >= 0 && data.totalEur <= 10000
+        && data.subtotalEur >= data.discountEur
+        && (!('voucherCode' in data) || (data.voucherCode is string && data.voucherCode.size() <= 32))
+        && data.pointsUsed is number && data.pointsUsed >= 0 && data.pointsUsed <= 100000
+        && data.pointsEarned is number && data.pointsEarned >= 0 && data.pointsEarned <= 10000
+        && data.hasReview is bool
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoucher(data) {
+      return data.keys().hasAll(['code', 'ownerUid', 'type', 'discountPercent', 'discountFixedEur', 'pointsCost', 'status', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'type', 'discountPercent', 'discountFixedEur', 'pointsCost', 'status', 'usedBookingId', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 32
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.type in ['loyalty_redeem', 'referral_bonus', 'admin_promo']
+        && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100
+        && data.discountFixedEur is number && data.discountFixedEur >= 0 && data.discountFixedEur <= 500
+        && data.pointsCost is number && data.pointsCost >= 0 && data.pointsCost <= 100000
+        && data.status in ['active', 'used', 'expired']
+        && (!('usedBookingId' in data) || (data.usedBookingId is string && data.usedBookingId.size() <= 128))
+        && data.expiresAt is string && data.expiresAt.size() >= 8 && data.expiresAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoyaltyTx(data) {
+      return data.keys().hasAll(['userUid', 'pointsDelta', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['userUid', 'bookingId', 'pointsDelta', 'reason', 'createdAt'])
+        && data.userUid is string && data.userUid.size() >= 1 && data.userUid.size() <= 128
+        && (!('bookingId' in data) || (data.bookingId is string && data.bookingId.size() <= 128))
+        && data.pointsDelta is number && data.pointsDelta >= -100000 && data.pointsDelta <= 100000
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['bookingId', 'customerUid', 'customerName', 'serviceName', 'rating', 'comment', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['bookingId', 'customerUid', 'customerName', 'staffUid', 'staffName', 'serviceName', 'rating', 'comment', 'isPublic', 'createdAt'])
+        && data.bookingId is string && data.bookingId.size() >= 1 && data.bookingId.size() <= 128
+        && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && (!('staffUid' in data) || (data.staffUid is string && data.staffUid.size() <= 128))
+        && (!('staffName' in data) || (data.staffName is string && data.staffName.size() <= 120))
+        && data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 100
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 2 && data.comment.size() <= 600
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupportThread(data) {
+      return data.keys().hasAll(['customerUid', 'customerName', 'lastMessage', 'lastSenderRole', 'unreadByStaff', 'unreadByCustomer', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerUid', 'customerName', 'customerEmail', 'lastMessage', 'lastSenderRole', 'unreadByStaff', 'unreadByCustomer', 'createdAt', 'updatedAt'])
+        && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 160))
+        && data.lastMessage is string && data.lastMessage.size() <= 500
+        && data.lastSenderRole in ['client', 'staff', 'admin']
+        && data.unreadByStaff is bool
+        && data.unreadByCustomer is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll(['threadId', 'senderUid', 'senderName', 'senderRole', 'content', 'createdAt'])
+        && data.keys().hasOnly(['threadId', 'senderUid', 'senderName', 'senderRole', 'content', 'createdAt'])
+        && data.threadId is string && data.threadId.size() >= 1 && data.threadId.size() <= 128
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.senderRole in ['client', 'staff', 'admin']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSaasPlan(data) {
+      return data.keys().hasAll([
+          'name', 'audience', 'monthlyEur', 'annualEur', 'highlight', 'ctaLabel',
+          'sortOrder', 'isActive', 'features', 'baysLimit', 'bookingsLimit',
+          'staffLimit', 'fleetsLimit', 'analyticsLevel', 'supportLevel'
+        ])
+        && data.keys().hasOnly([
+          'name', 'audience', 'monthlyEur', 'annualEur', 'highlight', 'ctaLabel',
+          'sortOrder', 'isActive', 'features', 'baysLimit', 'bookingsLimit',
+          'staffLimit', 'fleetsLimit', 'analyticsLevel', 'supportLevel'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.audience is string && data.audience.size() >= 2 && data.audience.size() <= 160
+        && data.monthlyEur is number && data.monthlyEur >= 0 && data.monthlyEur <= 50000
+        && data.annualEur is number && data.annualEur >= 0 && data.annualEur <= 50000
+        && data.highlight is bool
+        && data.ctaLabel is string && data.ctaLabel.size() >= 2 && data.ctaLabel.size() <= 60
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.isActive is bool
+        && data.features is list && data.features.size() >= 1 && data.features.size() <= 15 && data.features[0] is string
+        && data.baysLimit is string && data.baysLimit.size() >= 1 && data.baysLimit.size() <= 60
+        && data.bookingsLimit is string && data.bookingsLimit.size() >= 1 && data.bookingsLimit.size() <= 60
+        && data.staffLimit is string && data.staffLimit.size() >= 1 && data.staffLimit.size() <= 60
+        && data.fleetsLimit is string && data.fleetsLimit.size() >= 1 && data.fleetsLimit.size() <= 60
+        && data.analyticsLevel is string && data.analyticsLevel.size() >= 1 && data.analyticsLevel.size() <= 80
+        && data.supportLevel is string && data.supportLevel.size() >= 1 && data.supportLevel.size() <= 80;
+    }
+
+    // 4. Coleções e Regras de Acesso
+
+    // Ligação de teste no arranque
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Utilizadores (PII isolado: apenas proprietário ou equipa interna)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isStaffOrAdmin());
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().uid == userId
+          )
+          || (
+            request.auth.uid == userId
+            && incoming().uid == request.auth.uid
+            && incoming().loyaltyPoints == 0
+            && incoming().isActive == true
+            && (isBootstrapAdmin() ? incoming().role in ['client', 'admin'] : incoming().role == 'client')
+          )
+        );
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isStaffOrAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['loyaltyPoints', 'updatedAt'])
+          )
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().isActive == existing().isActive
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'lastName', 'phone', 'preferredPaymentMethod', 'fleetId', 'updatedAt'])
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['loyaltyPoints', 'updatedAt'])
+                && incoming().loyaltyPoints < existing().loyaltyPoints
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && (isAdmin() || (isVerified() && request.auth.uid == userId));
+    }
+
+    // Lista pública resumida de funcionários (sem PII)
+    match /staffPublic/{staffId} {
+      allow get: if isValidId(staffId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(staffId)
+        && isAdmin()
+        && isValidStaffPublic(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(staffId) && isAdmin();
+    }
+
+    // Mapeamento de códigos de indicação
+    match /referralCodes/{code} {
+      allow get: if isValidId(code) && isVerified();
+      allow list: if isAdmin();
+      allow create: if isValidId(code)
+        && isVerified()
+        && isValidReferralCodeMap(incoming())
+        && incoming().code == code
+        && incoming().createdAt == request.time
+        && (incoming().ownerUid == request.auth.uid || isAdmin());
+      allow update: if isValidId(code) && isAdmin();
+      allow delete: if isValidId(code) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
+    }
+
+    // Contas de Frota B2B
+    match /fleets/{fleetId} {
+      allow get: if isValidId(fleetId) && isVerified() && (existing().ownerUid == request.auth.uid || isStaffOrAdmin());
+      allow list: if isStaffOrAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(fleetId)
+        && isVerified()
+        && isValidFleet(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(fleetId)
+        && isVerified()
+        && isValidFleet(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'nif', 'contactEmail', 'monthlyLimitEur', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(fleetId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
+    }
+
+    // Veículos & Matrículas
+    match /vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && isVerified() && (existing().ownerUid == request.auth.uid || isStaffOrAdmin());
+      allow list: if isStaffOrAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(vehicleId)
+        && isVerified()
+        && isValidVehicle(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(vehicleId)
+        && isVerified()
+        && isValidVehicle(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['licensePlate', 'vehicleType', 'brandModel', 'color', 'fleetId', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(vehicleId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
+    }
+
+    // Serviços de Lavagem
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+      allow create, update: if isValidId(serviceId) && isAdmin() && isValidService(incoming());
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    // Agendamentos e Fluxo Operacional
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isVerified() && (existing().customerUid == request.auth.uid || isStaffOrAdmin());
+      allow list: if isStaffOrAdmin() || (isVerified() && resource.data.customerUid == request.auth.uid);
+      allow create: if isValidId(bookingId)
+        && isVerified()
+        && isValidBooking(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'scheduled'
+        && incoming().hasReview == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId))
+        && get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.ownerUid == request.auth.uid
+        && exists(/databases/$(database)/documents/services/$(incoming().serviceId));
+      allow update: if isValidId(bookingId)
+        && isVerified()
+        && isValidBooking(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isStaffOrAdmin()
+            && !(existing().status in ['completed', 'cancelled'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedStaffUid', 'assignedStaffName', 'bayNumber', 'pointsEarned', 'updatedAt'
+            ])
+          )
+          || (
+            existing().customerUid == request.auth.uid
+            && existing().status == 'scheduled'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            existing().customerUid == request.auth.uid
+            && existing().status == 'completed'
+            && existing().hasReview == false
+            && incoming().hasReview == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hasReview', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    // Vouchers
+    match /vouchers/{voucherId} {
+      allow get: if isValidId(voucherId) && isVerified() && (existing().ownerUid == request.auth.uid || isStaffOrAdmin());
+      allow list: if isStaffOrAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(voucherId)
+        && isVerified()
+        && isValidVoucher(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isStaffOrAdmin()
+          || (
+            incoming().ownerUid == request.auth.uid
+            && incoming().type == 'loyalty_redeem'
+            && incoming().status == 'active'
+            && incoming().pointsCost >= 100
+            && incoming().discountPercent == 0
+            && incoming().discountFixedEur <= 25
+          )
+          || (
+            voucherId == ('ref_' + request.auth.uid)
+            && incoming().ownerUid == request.auth.uid
+            && incoming().type == 'referral_bonus'
+            && incoming().status == 'active'
+            && incoming().discountPercent == 15
+            && incoming().discountFixedEur == 0
+            && incoming().pointsCost == 0
+          )
+        );
+      allow update: if isValidId(voucherId)
+        && isVerified()
+        && isValidVoucher(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().status == 'active'
+            && incoming().status == 'used'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'usedBookingId', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(voucherId) && isAdmin();
+    }
+
+    // Transações de Fidelidade
+    match /loyaltyTransactions/{txId} {
+      allow get: if isValidId(txId) && isVerified() && (existing().userUid == request.auth.uid || isStaffOrAdmin());
+      allow list: if isStaffOrAdmin() || (isVerified() && resource.data.userUid == request.auth.uid);
+      allow create: if isValidId(txId)
+        && isVerified()
+        && isValidLoyaltyTx(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isStaffOrAdmin()
+          || (incoming().userUid == request.auth.uid && incoming().pointsDelta < 0)
+        );
+      allow update, delete: if isValidId(txId) && isAdmin();
+    }
+
+    // Avaliações Públicas por Funcionário
+    match /washReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().isPublic == true || isStaffOrAdmin() || (isVerified() && existing().customerUid == request.auth.uid));
+      allow list: if resource.data.isPublic == true || isStaffOrAdmin() || (isVerified() && resource.data.customerUid == request.auth.uid);
+      allow create: if isValidId(reviewId)
+        && isVerified()
+        && isValidReview(incoming())
+        && reviewId == incoming().bookingId
+        && incoming().customerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerUid == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'completed';
+      allow update, delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // Chat Integrado de Suporte ao Cliente
+    match /supportThreads/{threadId} {
+      allow get: if isValidId(threadId) && isVerified() && (threadId == request.auth.uid || isStaffOrAdmin());
+      allow list: if isStaffOrAdmin() || (isVerified() && resource.data.customerUid == request.auth.uid);
+      allow create: if isValidId(threadId)
+        && isVerified()
+        && isValidSupportThread(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (threadId == request.auth.uid && incoming().customerUid == request.auth.uid || isStaffOrAdmin());
+      allow update: if isValidId(threadId)
+        && isVerified()
+        && isValidSupportThread(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isStaffOrAdmin()
+          || (
+            threadId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderRole', 'unreadByStaff', 'unreadByCustomer', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(threadId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && isVerified() && (threadId == request.auth.uid || isStaffOrAdmin());
+        allow list: if isValidId(threadId) && isVerified() && (threadId == request.auth.uid || isStaffOrAdmin());
+        allow create: if isValidId(threadId)
+          && isValidId(messageId)
+          && isVerified()
+          && isValidSupportMessage(incoming())
+          && incoming().threadId == threadId
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/supportThreads/$(threadId))
+          && (
+            (threadId == request.auth.uid && incoming().senderRole == 'client')
+            || isStaffOrAdmin()
+          );
+        allow update, delete: if isValidId(threadId) && isValidId(messageId) && isAdmin();
+      }
+    }
+
+    // Planos SaaS da Landing Page (público para leitura; gestão exclusiva Admin)
+    match /saasPlans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+      allow create, update: if isValidId(planId) && isAdmin() && isValidSaasPlan(incoming());
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+  }
+}
