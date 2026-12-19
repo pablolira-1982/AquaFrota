@@ -4,10 +4,13 @@ import {
   Award,
   CalendarPlus,
   Car,
+  Columns3,
+  ListOrdered,
   MessageSquare,
   Star,
   Ticket,
 } from 'lucide-react';
+import { ClientKanbanBoard } from './ClientKanbanBoard';
 import {
   formatDateTimePt,
   formatEur,
@@ -45,6 +48,7 @@ export function ClientOverview({
   onOpenChat,
 }: ClientOverviewProps) {
   const [fleetImgError, setFleetImgError] = useState(false);
+  const [trackingView, setTrackingView] = useState<'kanban' | 'list'>('kanban');
 
   const activeBookings = bookings.filter((b) =>
     ['scheduled', 'waiting', 'washing', 'finishing'].includes(b.status),
@@ -131,29 +135,57 @@ export function ClientOverview({
 
       {/* Live Queue / Active Bookings */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900">
               Acompanhamento em Tempo Real
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Estado atualizado automaticamente pela equipa na baía de lavagem
+              Arraste os cartões com o rato ou utilize as setas para navegar entre etapas
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('history')}
-            className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap shrink-0"
-          >
-            Ver histórico completo
-          </button>
+          <div className="flex items-center gap-3 self-start sm:self-auto">
+            <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setTrackingView('kanban')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  trackingView === 'kanban'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                Kanban
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrackingView('list')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  trackingView === 'list'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ListOrdered className="w-3.5 h-3.5" />
+                Progresso
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('history')}
+              className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap shrink-0"
+            >
+              Ver histórico
+            </button>
+          </div>
         </div>
 
-        {activeBookings.length === 0 ? (
+        {activeBookings.length === 0 && completedBookings.length === 0 ? (
           <div className="p-8 text-center space-y-3">
             <Car className="w-8 h-8 text-slate-400 mx-auto" />
             <p className="text-sm font-medium text-slate-900">
-              Sem lavagens ativas neste momento
+              Sem lavagens registadas neste momento
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               Escolha um dos seus veículos ou adicione uma nova matrícula para agendar a próxima lavagem.
@@ -165,6 +197,18 @@ export function ClientOverview({
             >
               {vehicles.length === 0 ? 'Adicionar Primeiro Veículo' : 'Novo Agendamento'}
             </button>
+          </div>
+        ) : trackingView === 'kanban' ? (
+          <ClientKanbanBoard bookings={bookings} />
+        ) : activeBookings.length === 0 ? (
+          <div className="p-8 text-center space-y-3">
+            <Car className="w-8 h-8 text-slate-400 mx-auto" />
+            <p className="text-sm font-medium text-slate-900">
+              Sem lavagens ativas neste momento
+            </p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Alterne para a vista Kanban ou consulte o histórico para ver as lavagens concluídas.
+            </p>
           </div>
         ) : (
           <div className="divide-y divide-slate-200">

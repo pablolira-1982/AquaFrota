@@ -121,10 +121,10 @@ export function LandingPage({
                 className="font-display font-bold text-slate-900 tracking-tight leading-[1.08]"
                 style={{ fontSize: 'clamp(2.25rem, 4vw, 3.35rem)' }}
               >
-                Gestão de lavagens automóveis e frotas num só sistema.
+                O software SaaS completo para todos os tipos de lavajatos.
               </h1>
               <p className="text-base text-slate-600 leading-relaxed max-w-xl">
-                Receba agendamentos online por matrícula, coordene as baías da sua equipa em tempo real, automatize pontos de fidelidade e vouchers e acompanhe a receita líquida em gráficos financeiros detalhados.
+                Seja lavagem manual, auto-lavagem, detalhe, móvel, vapor ou pesados — gere o seu próprio negócio independente com Kanban drag & drop, vouchers de desconto com validade, clientes e frotas num só plano mensal em EUR.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-1">

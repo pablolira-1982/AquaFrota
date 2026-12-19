@@ -1,8 +1,31 @@
+# Dependências
 node_modules/
+
+# Builds e caches
 build/
 dist/
+.vite/
 coverage/
+
+# Sistema operativo e editores
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
 *.log
+npm-debug.log*
+yarn-debug.log*
+bun-debug.log*
+firebase-debug.log*
+firestore-debug.log*
+
+# Firebase local & AI Studio
+.firebase/
+.aistudio/
+
+# Variáveis de ambiente (manter apenas .env.example)
 .env*
 !.env.example
+*.local

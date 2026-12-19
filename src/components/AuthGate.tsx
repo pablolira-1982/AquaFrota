@@ -18,6 +18,7 @@ import {
   signInWithGoogle,
 } from '../lib/firebase';
 import { createUserProfile } from '../lib/firestoreService';
+import { authenticateDemoCredentials, DEMO_CREDENTIALS } from '../lib/demoStore';
 import { PAYMENT_LABELS, type PaymentMethod, type UserProfile } from '../types';
 
 interface AuthGateProps {
@@ -95,6 +96,11 @@ export function AuthGate({
       setError('Preencha o email e a palavra-passe.');
       return;
     }
+    const demoUser = authenticateDemoCredentials(email.trim(), password);
+    if (demoUser) {
+      onProfileCreated(demoUser);
+      return;
+    }
     setBusy(true);
     try {
       await signInWithEmail(email.trim(), password);
@@ -102,7 +108,7 @@ export function AuthGate({
       const code = (err as { code?: string })?.code ?? '';
       if (code === 'auth/operation-not-allowed') {
         setError(
-          'O início de sessão por Email/Palavra-passe não está ativado na Consola Firebase (Authentication → Sign-in method). Utilize "Continuar com Google" ou ative o fornecedor Email/Password.',
+          'O início de sessão por Email/Palavra-passe não está ativado na Consola Firebase (Authentication → Sign-in method). Utilize "Continuar com Google" ou aceda às Contas de Demonstração abaixo.',
         );
       } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
         setError('Credenciais inválidas. Verifique o email e a palavra-passe.');
@@ -111,6 +117,18 @@ export function AuthGate({
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDemoQuickAccess = (target: 'admin' | 'client') => {
+    setError(null);
+    setInfoMessage(null);
+    const cred = DEMO_CREDENTIALS[target];
+    setEmail(cred.email);
+    setPassword(cred.password);
+    const demoUser = authenticateDemoCredentials(cred.email, cred.password);
+    if (demoUser) {
+      onProfileCreated(demoUser);
     }
   };
 
@@ -662,6 +680,51 @@ export function AuthGate({
                       <KeyRound className="w-4 h-4" />
                       {busy ? 'A autenticar...' : 'Entrar com Email'}
                     </button>
+
+                    <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-700">
+                          Contas de Demonstração
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          Ambiente local com dados fictícios
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {(['admin', 'client'] as const).map((key) => {
+                          const cred = DEMO_CREDENTIALS[key];
+                          return (
+                            <div
+                              key={cred.uid}
+                              className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2.5"
+                            >
+                              <div className="space-y-1">
+                                <p className="text-xs font-semibold text-slate-900">
+                                  {cred.label}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-600 truncate">
+                                  {cred.email}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-500">
+                                  Senha: <span className="text-slate-800 font-medium">{cred.password}</span>
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDemoQuickAccess(key)}
+                                className={`w-full py-1.5 px-2.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                                  key === 'admin'
+                                    ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                                    : 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-900'
+                                }`}
+                              >
+                                {key === 'admin' ? 'Entrar como Admin' : 'Entrar como Cliente'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </form>
                 ) : (
                   <form onSubmit={handleEmailRegister} className="space-y-3">

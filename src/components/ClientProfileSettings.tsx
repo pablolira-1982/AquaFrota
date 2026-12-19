@@ -2,13 +2,23 @@ import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Trash2, UserCheck } from 'lucide-react';
 import { logOut } from '../lib/firebase';
 import { deleteOwnUserAccount, updateUserProfile } from '../lib/firestoreService';
-import { PAYMENT_LABELS, ROLE_LABELS, type PaymentMethod, type UserProfile } from '../types';
+import {
+  CAR_WASH_TYPE_LABELS,
+  formatEur,
+  PAYMENT_LABELS,
+  ROLE_LABELS,
+  TENANT_STATUS_LABELS,
+  type CarWashTenant,
+  type PaymentMethod,
+  type UserProfile,
+} from '../types';
 
 interface ClientProfileSettingsProps {
   profile: UserProfile;
+  tenant?: CarWashTenant | null;
 }
 
-export function ClientProfileSettings({ profile }: ClientProfileSettingsProps) {
+export function ClientProfileSettings({ profile, tenant }: ClientProfileSettingsProps) {
   const [firstName, setFirstName] = useState(profile.firstName);
   const [lastName, setLastName] = useState(profile.lastName);
   const [phone, setPhone] = useState(profile.phone);
@@ -59,11 +69,37 @@ export function ClientProfileSettings({ profile }: ClientProfileSettingsProps) {
   return (
     <div className="max-w-2xl space-y-6">
       <div>
-        <p className="text-xs font-medium text-slate-500">Conta & Preferências</p>
+        <p className="text-xs font-medium text-blue-600">Subscrição & Dados do Lavajato</p>
         <h1 className="font-display text-2xl font-bold text-slate-900 mt-1">
-          Dados Pessoais e Pagamento Preferido
+          Meu Plano SaaS e Dados da Conta
         </h1>
       </div>
+
+      {tenant && (
+        <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-slate-500">
+              {CAR_WASH_TYPE_LABELS[tenant.washType]} · {tenant.city} · {tenant.baysCount} baía(s)
+            </p>
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              {tenant.businessName}
+            </h2>
+            <p className="text-xs text-slate-600">
+              NIF <span className="font-mono">{tenant.nif}</span> · Plano contratado:{' '}
+              <strong className="text-slate-900">{tenant.planName}</strong> ({tenant.billingCycle === 'annual' ? 'anual' : 'mensal'})
+            </p>
+          </div>
+          <div className="text-left sm:text-right shrink-0">
+            <p className="font-display text-xl font-bold text-blue-600 tabular-nums">
+              {formatEur(tenant.monthlyPriceEur * (1 - (tenant.discountPercent ?? 0) / 100))}
+              <span className="text-xs font-normal text-slate-500">/mês</span>
+            </p>
+            <p className="text-xs font-semibold text-emerald-700 mt-0.5">
+              {TENANT_STATUS_LABELS[tenant.status]}
+            </p>
+          </div>
+        </section>
+      )}
 
       <form
         onSubmit={handleSave}

@@ -17,20 +17,58 @@ import {
 import {
   Booking,
   BookingStatus,
+  CarWashTenant,
   DEFAULT_SAAS_PLANS,
   DEFAULT_SERVICES,
   FleetAccount,
   PaymentMethod,
   SaasPlan,
+  SaasReferralConfig,
   ServicePackage,
   UserProfile,
   UserRole,
   Vehicle,
   VehicleType,
   Voucher,
+  VoucherStatus,
   VOUCHER_TIERS,
 } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  demoAddVehicle,
+  demoAdminCreatePromoVoucher,
+  demoAdminCreateUser,
+  demoAdminDeleteSaasPlan,
+  demoAdminDeleteService,
+  demoAdminDeleteUser,
+  demoAdminSaveSaasPlan,
+  demoAdminSaveService,
+  demoAdminUpdateFleetStatus,
+  demoAdminUpdateUser,
+  demoAdminUpdateUserRole,
+  demoAdvanceBooking,
+  demoCancelBooking,
+  demoCreateBookings,
+  demoCreateFleet,
+  demoCreateTenantVoucher,
+  demoDeleteFleet,
+  demoDeleteOwnUser,
+  demoDeleteTenant,
+  demoDeleteVoucher,
+  demoMarkThreadRead,
+  demoRedeemVoucher,
+  demoRemoveVehicle,
+  demoSaveTenant,
+  demoSendSupportMessage,
+  demoSubmitWashReview,
+  demoUpdateFleet,
+  demoUpdateSaasReferral,
+  demoUpdateUserProfile,
+  demoUpdateVehicle,
+  demoUpdateVoucherStatus,
+  getDemoSnapshot,
+  isDemoSessionActive,
+} from './demoStore';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'pablowstl1982@gmail.com';
 
@@ -52,7 +90,7 @@ export function generateReferralCode(firstName: string): string {
 }
 
 export async function ensureServicesSeeded(isAdminUser: boolean): Promise<void> {
-  if (!isAdminUser) return;
+  if (!isAdminUser || isDemoSessionActive()) return;
   try {
     const existing = await getDocs(query(collection(db, 'services'), limit(1)));
     if (!existing.empty) return;
@@ -174,6 +212,10 @@ export async function updateUserProfile(
     preferredPaymentMethod: PaymentMethod;
   },
 ): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoUpdateUserProfile(uid, updates);
+    return;
+  }
   const path = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
@@ -189,6 +231,10 @@ export async function updateUserProfile(
 }
 
 export async function deleteOwnUserAccount(user: UserProfile): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoDeleteOwnUser(user.uid);
+    return;
+  }
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'users', user.uid));
@@ -208,6 +254,9 @@ export async function createFleetAccount(params: {
   contactEmail: string;
   monthlyLimitEur: number;
 }): Promise<string> {
+  if (isDemoSessionActive()) {
+    return demoCreateFleet(params);
+  }
   const fleetId = makeSafeId('flt');
   try {
     const batch = writeBatch(db);
@@ -242,6 +291,10 @@ export async function updateFleetAccount(
     monthlyLimitEur: number;
   },
 ): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoUpdateFleet(fleetId, updates);
+    return;
+  }
   try {
     await updateDoc(doc(db, 'fleets', fleetId), {
       companyName: updates.companyName.trim().slice(0, 140),
@@ -256,6 +309,10 @@ export async function updateFleetAccount(
 }
 
 export async function deleteFleetAccount(fleetId: string, ownerUid: string): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoDeleteFleet(fleetId, ownerUid);
+    return;
+  }
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'fleets', fleetId));
@@ -277,6 +334,9 @@ export async function addVehicle(params: {
   brandModel: string;
   color?: string;
 }): Promise<string> {
+  if (isDemoSessionActive()) {
+    return demoAddVehicle(params);
+  }
   const vehicleId = makeSafeId('veh');
   try {
     const payload: Record<string, unknown> = {
@@ -310,6 +370,10 @@ export async function updateVehicle(
     fleetId?: string;
   },
 ): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoUpdateVehicle(vehicleId, updates);
+    return;
+  }
   try {
     await updateDoc(doc(db, 'vehicles', vehicleId), {
       licensePlate: updates.licensePlate.trim().toUpperCase().slice(0, 16),
@@ -325,6 +389,10 @@ export async function updateVehicle(
 }
 
 export async function removeVehicle(vehicleId: string): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoRemoveVehicle(vehicleId);
+    return;
+  }
   try {
     await deleteDoc(doc(db, 'vehicles', vehicleId));
   } catch (error) {
@@ -344,6 +412,9 @@ export async function createBookings(params: {
   notes?: string;
   multiplierMap: Record<VehicleType, number>;
 }): Promise<string[]> {
+  if (isDemoSessionActive()) {
+    return demoCreateBookings(params);
+  }
   try {
     const batch = writeBatch(db);
     const now = serverTimestamp();
@@ -437,6 +508,10 @@ export async function createBookings(params: {
 }
 
 export async function cancelBooking(bookingId: string): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoCancelBooking(bookingId);
+    return;
+  }
   try {
     await updateDoc(doc(db, 'bookings', bookingId), {
       status: 'cancelled',
@@ -454,6 +529,11 @@ export async function advanceBookingOperation(params: {
   staffName?: string;
   bayNumber?: number;
 }): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdvanceBooking(params);
+    return;
+  }
+  if (params.booking.status === params.nextStatus) return;
   try {
     const now = serverTimestamp();
     const batch = writeBatch(db);
@@ -468,7 +548,7 @@ export async function advanceBookingOperation(params: {
 
     batch.update(doc(db, 'bookings', params.booking.id), updates);
 
-    if (params.nextStatus === 'completed') {
+    if (params.nextStatus === 'completed' && params.booking.status !== 'completed') {
       const custSnap = await getDoc(doc(db, 'users', params.booking.customerUid));
       if (custSnap.exists()) {
         const custData = custSnap.data() as UserProfile;
@@ -544,6 +624,9 @@ export async function redeemPointsForVoucher(params: {
   user: UserProfile;
   tierId: string;
 }): Promise<string> {
+  if (isDemoSessionActive()) {
+    return demoRedeemVoucher(params);
+  }
   const tier = VOUCHER_TIERS.find((t) => t.id === params.tierId);
   if (!tier) throw new Error('Nível de voucher inválido.');
   if (params.user.loyaltyPoints < tier.pointsCost) {
@@ -595,6 +678,9 @@ export async function adminCreatePromoVoucher(params: {
   discountFixedEur: number;
   daysValid: number;
 }): Promise<string> {
+  if (isDemoSessionActive()) {
+    return demoAdminCreatePromoVoucher(params);
+  }
   const voucherId = makeSafeId('vch_adm');
   const code = `PRO-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   const expiresDate = new Date();
@@ -625,6 +711,10 @@ export async function submitWashReview(params: {
   rating: number;
   comment: string;
 }): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoSubmitWashReview(params);
+    return;
+  }
   const reviewId = params.booking.id;
   try {
     const batch = writeBatch(db);
@@ -669,6 +759,10 @@ export async function sendSupportMessage(params: {
   senderRole: UserRole;
   content: string;
 }): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoSendSupportMessage(params);
+    return;
+  }
   const trimmed = params.content.trim().slice(0, 1000);
   if (!trimmed) return;
 
@@ -720,6 +814,10 @@ export async function sendSupportMessage(params: {
 }
 
 export async function markThreadRead(threadUid: string, readerRole: UserRole): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoMarkThreadRead(threadUid, readerRole);
+    return;
+  }
   try {
     const threadRef = doc(db, 'supportThreads', threadUid);
     const snap = await getDoc(threadRef);
@@ -745,6 +843,9 @@ export async function adminCreateUser(params: {
   fleetId?: string;
   isActive: boolean;
 }): Promise<string> {
+  if (isDemoSessionActive()) {
+    return demoAdminCreateUser(params);
+  }
   const uid = makeSafeId(params.role === 'client' ? 'cli' : 'emp');
   const referralCode = generateReferralCode(params.firstName);
   try {
@@ -811,6 +912,10 @@ export async function adminUpdateUser(params: {
   fleetId?: string;
   isActive: boolean;
 }): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminUpdateUser(params);
+    return;
+  }
   try {
     const batch = writeBatch(db);
     const now = serverTimestamp();
@@ -850,6 +955,10 @@ export async function adminUpdateUser(params: {
 }
 
 export async function adminDeleteUser(targetUser: UserProfile): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminDeleteUser(targetUser);
+    return;
+  }
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'users', targetUser.uid));
@@ -869,6 +978,10 @@ export async function adminUpdateUserRole(params: {
   isActive: boolean;
   specialty?: string;
 }): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminUpdateUserRole(params);
+    return;
+  }
   try {
     const batch = writeBatch(db);
     const now = serverTimestamp();
@@ -905,6 +1018,10 @@ export async function adminUpdateFleetStatus(
   fleetId: string,
   status: FleetAccount['status'],
 ): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminUpdateFleetStatus(fleetId, status);
+    return;
+  }
   try {
     await updateDoc(doc(db, 'fleets', fleetId), {
       status,
@@ -916,6 +1033,10 @@ export async function adminUpdateFleetStatus(
 }
 
 export async function adminSaveService(service: ServicePackage): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminSaveService(service);
+    return;
+  }
   try {
     const id = service.id || makeSafeId('svc');
     await setDoc(doc(db, 'services', id), {
@@ -933,6 +1054,10 @@ export async function adminSaveService(service: ServicePackage): Promise<void> {
 }
 
 export async function adminDeleteService(serviceId: string): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminDeleteService(serviceId);
+    return;
+  }
   try {
     await deleteDoc(doc(db, 'services', serviceId));
   } catch (error) {
@@ -941,6 +1066,9 @@ export async function adminDeleteService(serviceId: string): Promise<void> {
 }
 
 export async function fetchInitialServices(): Promise<ServicePackage[]> {
+  if (isDemoSessionActive()) {
+    return getDemoSnapshot().services;
+  }
   try {
     const snap = await getDocs(query(collection(db, 'services'), orderBy('basePriceEur', 'asc'), limit(20)));
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ServicePackage, 'id'>) }));
@@ -950,7 +1078,7 @@ export async function fetchInitialServices(): Promise<ServicePackage[]> {
 }
 
 export async function ensureSaasPlansSeeded(isAdminUser: boolean): Promise<void> {
-  if (!isAdminUser) return;
+  if (!isAdminUser || isDemoSessionActive()) return;
   try {
     const existing = await getDocs(query(collection(db, 'saasPlans'), limit(1)));
     if (!existing.empty) return;
@@ -967,6 +1095,10 @@ export async function ensureSaasPlansSeeded(isAdminUser: boolean): Promise<void>
 }
 
 export async function adminSaveSaasPlan(plan: SaasPlan): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminSaveSaasPlan(plan);
+    return;
+  }
   try {
     const id = plan.id || makeSafeId('plan');
     const cleanFeatures = plan.features
@@ -1000,10 +1132,107 @@ export async function adminSaveSaasPlan(plan: SaasPlan): Promise<void> {
 }
 
 export async function adminDeleteSaasPlan(planId: string): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoAdminDeleteSaasPlan(planId);
+    return;
+  }
   try {
     await deleteDoc(doc(db, 'saasPlans', planId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `saasPlans/${planId}`);
   }
 }
+
+export async function saveCarWashTenant(tenant: CarWashTenant): Promise<void> {
+  demoSaveTenant(tenant);
+}
+
+export async function deleteCarWashTenant(tenantId: string): Promise<void> {
+  demoDeleteTenant(tenantId);
+}
+
+export async function updateSaasReferral(partial: Partial<SaasReferralConfig>): Promise<void> {
+  demoUpdateSaasReferral(partial);
+}
+
+export async function createTenantPromoVoucher(params: {
+  ownerUid: string;
+  code: string;
+  discountPercent: number;
+  discountFixedEur: number;
+  expiresAt: string;
+  description?: string;
+  maxUses?: number;
+}): Promise<Voucher> {
+  if (isDemoSessionActive()) {
+    return demoCreateTenantVoucher(params);
+  }
+  const cleanCode = params.code.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (cleanCode.length < 4) {
+    throw new Error('O código do voucher deve ter pelo menos 4 caracteres.');
+  }
+  if (!params.expiresAt) {
+    throw new Error('Defina uma data de validade para o voucher.');
+  }
+  const id = makeSafeId('vch_tnt');
+  const now = serverTimestamp();
+  const payload = {
+    code: cleanCode,
+    ownerUid: params.ownerUid,
+    type: 'admin_promo' as const,
+    discountPercent: Math.min(100, Math.max(0, Number(params.discountPercent) || 0)),
+    discountFixedEur: Math.max(0, Number(params.discountFixedEur) || 0),
+    pointsCost: 0,
+    status: 'active' as const,
+    expiresAt: params.expiresAt,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await setDoc(doc(db, 'vouchers', id), payload);
+  return {
+    id,
+    code: cleanCode,
+    ownerUid: params.ownerUid,
+    type: 'tenant_promo',
+    discountPercent: payload.discountPercent,
+    discountFixedEur: payload.discountFixedEur,
+    pointsCost: 0,
+    status: 'active',
+    expiresAt: params.expiresAt,
+    description: params.description?.trim(),
+    maxUses: params.maxUses,
+    usedCount: 0,
+  };
+}
+
+export async function updateVoucherStatus(
+  voucherId: string,
+  status: VoucherStatus,
+): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoUpdateVoucherStatus(voucherId, status);
+    return;
+  }
+  try {
+    await updateDoc(doc(db, 'vouchers', voucherId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `vouchers/${voucherId}`);
+  }
+}
+
+export async function deleteVoucher(voucherId: string): Promise<void> {
+  if (isDemoSessionActive()) {
+    demoDeleteVoucher(voucherId);
+    return;
+  }
+  try {
+    await deleteDoc(doc(db, 'vouchers', voucherId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `vouchers/${voucherId}`);
+  }
+}
+
 

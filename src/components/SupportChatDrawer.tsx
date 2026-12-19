@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { MessageSquare, Send, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getDemoMessages, isDemoSessionActive, subscribeDemoStore } from '../lib/demoStore';
 import { markThreadRead, sendSupportMessage } from '../lib/firestoreService';
 import { formatDateTimePt, ROLE_LABELS, type SupportMessage, type UserProfile } from '../types';
 
@@ -25,6 +26,14 @@ export function SupportChatDrawer({ open, onClose, profile }: SupportChatDrawerP
 
   useEffect(() => {
     if (!open) return;
+    if (isDemoSessionActive()) {
+      const sync = () => {
+        setMessages(getDemoMessages(profile.uid));
+        void markThreadRead(profile.uid, 'client');
+      };
+      sync();
+      return subscribeDemoStore(sync);
+    }
     const path = `supportThreads/${profile.uid}/messages`;
     const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(100));
 

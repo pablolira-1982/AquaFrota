@@ -129,11 +129,30 @@ ON CONFLICT (id) DO NOTHING;
 
 -- ----------------------------------------------------------------------------
 -- 3. Utilizadores (Administrador, Funcionários e Clientes)
+-- Contas de demonstração na UI (sandbox local):
+--   Admin  : admin@aquafrota.com | Senha: Admin1234!
+--   Cliente: demo@aquafrota.com  | Senha: Demo1234!
+-- Nota: Numa instalação PostgreSQL real, armazene apenas hashes bcrypt/argon2
+--       no seu serviço de autenticação (nunca senhas em texto simples).
 -- ----------------------------------------------------------------------------
 INSERT INTO users (
   uid, first_name, last_name, email, phone, role, preferred_payment_method,
   loyalty_points, referral_code, referred_by_code, specialty, is_active
 ) VALUES
+(
+  'demo_admin_01',
+  'Administrador',
+  'AquaFrota',
+  'admin@aquafrota.com',
+  '+351 910 100 001',
+  'admin',
+  'card',
+  0,
+  'AQUA-ADMN-0001',
+  NULL,
+  'Direção & Operações',
+  TRUE
+),
 (
   'usr_admin_01',
   'Pablo',
@@ -205,10 +224,10 @@ INSERT INTO users (
   TRUE
 ),
 (
-  'usr_client_02',
+  'demo_client_01',
   'Ricardo',
   'Martins',
-  'ricardo.martins@atlanticotransportes.pt',
+  'demo@aquafrota.com',
   '+351 965 432 110',
   'client',
   'fleet_invoice',
@@ -217,17 +236,33 @@ INSERT INTO users (
   'AQUA-MARI-2001',
   NULL,
   TRUE
+),
+(
+  'usr_client_02',
+  'Ricardo',
+  'Martins',
+  'ricardo.martins@atlanticotransportes.pt',
+  '+351 965 432 110',
+  'client',
+  'fleet_invoice',
+  420,
+  'AQUA-RICA-2003',
+  'AQUA-MARI-2001',
+  NULL,
+  TRUE
 )
 ON CONFLICT (uid) DO NOTHING;
 
 -- Mapeamento de códigos de indicação
 INSERT INTO referral_codes (code, owner_uid, owner_first_name) VALUES
+  ('AQUA-ADMN-0001', 'demo_admin_01', 'Administrador'),
   ('AQUA-PABL-0001', 'usr_admin_01', 'Pablo'),
   ('AQUA-TIAG-1001', 'usr_staff_01', 'Tiago'),
   ('AQUA-INES-1002', 'usr_staff_02', 'Inês'),
   ('AQUA-MATE-1003', 'usr_staff_03', 'Mateus'),
   ('AQUA-MARI-2001', 'usr_client_01', 'Mariana'),
-  ('AQUA-RICA-2002', 'usr_client_02', 'Ricardo')
+  ('AQUA-RICA-2002', 'demo_client_01', 'Ricardo'),
+  ('AQUA-RICA-2003', 'usr_client_02', 'Ricardo')
 ON CONFLICT (code) DO NOTHING;
 
 -- ----------------------------------------------------------------------------
@@ -245,7 +280,7 @@ VALUES (
 )
 ON CONFLICT (id) DO NOTHING;
 
-UPDATE users SET fleet_id = 'flt_atlantico_01' WHERE uid = 'usr_client_02' AND fleet_id IS NULL;
+UPDATE users SET fleet_id = 'flt_atlantico_01' WHERE uid IN ('demo_client_01', 'usr_client_02') AND fleet_id IS NULL;
 
 -- ----------------------------------------------------------------------------
 -- 5. Veículos & Matrículas

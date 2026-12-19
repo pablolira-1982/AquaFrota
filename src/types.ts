@@ -12,9 +12,56 @@ export type BookingStatus =
   | 'completed'
   | 'cancelled';
 
-export type VoucherType = 'loyalty_redeem' | 'referral_bonus' | 'admin_promo';
+export type VoucherType =
+  | 'loyalty_redeem'
+  | 'referral_bonus'
+  | 'admin_promo'
+  | 'tenant_promo';
 
 export type VoucherStatus = 'active' | 'used' | 'expired';
+
+export type CarWashType =
+  | 'manual'
+  | 'self_service'
+  | 'detailing'
+  | 'mobile'
+  | 'fleet_heavy'
+  | 'eco_steam';
+
+export type TenantStatus = 'active' | 'trial' | 'past_due' | 'suspended';
+
+export interface CarWashTenant {
+  id: string;
+  ownerUid?: string;
+  businessName: string;
+  washType: CarWashType;
+  ownerName: string;
+  email: string;
+  phone: string;
+  nif: string;
+  city: string;
+  baysCount: number;
+  planId: string;
+  planName: string;
+  billingCycle: 'monthly' | 'annual';
+  monthlyPriceEur: number;
+  status: TenantStatus;
+  referredByCode?: string;
+  discountPercent?: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaasReferralConfig {
+  code: string;
+  ownerName: string;
+  inviterDiscountPercent: number;
+  inviteeDiscountPercent: number;
+  creditPerReferralEur: number;
+  totalCreditsEur: number;
+  notes?: string;
+}
 
 export interface UserProfile {
   uid: string;
@@ -118,6 +165,9 @@ export interface Voucher {
   status: VoucherStatus;
   usedBookingId?: string;
   expiresAt: string;
+  description?: string;
+  maxUses?: number;
+  usedCount?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -292,9 +342,25 @@ export const STATUS_LABELS: Record<BookingStatus, string> = {
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {
-  client: 'Cliente',
-  staff: 'Funcionário',
-  admin: 'Administrador',
+  client: 'Cliente (Lavajato)',
+  staff: 'Operador',
+  admin: 'Admin SaaS',
+};
+
+export const CAR_WASH_TYPE_LABELS: Record<CarWashType, string> = {
+  manual: 'Lavagem Manual',
+  self_service: 'Auto-Lavagem / Pista',
+  detailing: 'Centro de Detalhe & Estética',
+  mobile: 'Lavagem Móvel / Domicílio',
+  fleet_heavy: 'Estação de Frotas & Pesados',
+  eco_steam: 'Lavagem Ecológica a Vapor',
+};
+
+export const TENANT_STATUS_LABELS: Record<TenantStatus, string> = {
+  active: 'Subscrição Ativa',
+  trial: 'Período Teste',
+  past_due: 'Pagamento Pendente',
+  suspended: 'Suspenso',
 };
 
 export const VOUCHER_TIERS = [

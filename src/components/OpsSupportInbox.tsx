@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { MessageSquare, Send } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getDemoMessages, isDemoSessionActive, subscribeDemoStore } from '../lib/demoStore';
 import { markThreadRead, sendSupportMessage } from '../lib/firestoreService';
 import {
   formatDateTimePt,
@@ -35,6 +36,16 @@ export function OpsSupportInbox({ profile, threads, allBookings }: OpsSupportInb
       setMessages([]);
       return;
     }
+    if (isDemoSessionActive()) {
+      const sync = () => {
+        setMessages(getDemoMessages(activeThread.id));
+        if (activeThread.unreadByStaff) {
+          void markThreadRead(activeThread.id, profile.role);
+        }
+      };
+      sync();
+      return subscribeDemoStore(sync);
+    }
     const path = `supportThreads/${activeThread.id}/messages`;
     const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(120));
     const unsubscribe = onSnapshot(
@@ -52,7 +63,7 @@ export function OpsSupportInbox({ profile, threads, allBookings }: OpsSupportInb
       },
     );
     return unsubscribe;
-  }, [activeThread?.id, profile.role]);
+  }, [activeThread?.id, activeThread?.unreadByStaff, profile.role]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });

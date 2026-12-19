@@ -12,42 +12,59 @@ import {
 import {
   Award,
   BarChart3,
+  Building2,
   CalendarPlus,
   Car,
+  Gift,
   History,
   KanbanSquare,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
+  RefreshCw,
   Shield,
-  TrendingUp,
   UserCog,
+  Users,
   X,
 } from 'lucide-react';
-import { AdminDashboard } from './components/AdminDashboard';
 import { AdminManagementView } from './components/AdminManagementView';
 import { AuthGate } from './components/AuthGate';
 import { BookingWizard } from './components/BookingWizard';
 import { ClientOverview } from './components/ClientOverview';
 import { ClientProfileSettings } from './components/ClientProfileSettings';
-import { EmployeePerformanceView } from './components/EmployeePerformanceView';
 import { GarageFleetView } from './components/GarageFleetView';
 import { LandingPage } from './components/LandingPage';
 import { LoyaltyVouchersView } from './components/LoyaltyVouchersView';
 import { OpsQueueBoard } from './components/OpsQueueBoard';
 import { OpsSupportInbox } from './components/OpsSupportInbox';
+import { SaasAdminDashboard } from './components/SaasAdminDashboard';
+import { SaasPlansManagerView } from './components/SaasPlansManagerView';
+import { SaasReferralView } from './components/SaasReferralView';
+import { SaasTenantsView } from './components/SaasTenantsView';
 import { SupportChatDrawer } from './components/SupportChatDrawer';
 import { WashHistoryReviews } from './components/WashHistoryReviews';
+import {
+  clearDemoSession,
+  DEMO_CREDENTIALS,
+  getDemoSessionUid,
+  getDemoSnapshot,
+  resetDemoDatabase,
+  subscribeDemoStore,
+  switchDemoAccount,
+} from './lib/demoStore';
 import { auth, db, handleFirestoreError, logOut, OperationType } from './lib/firebase';
 import { createUserProfile, ensureSaasPlansSeeded, ensureServicesSeeded } from './lib/firestoreService';
 import {
   ROLE_LABELS,
   type Booking,
+  type CarWashTenant,
   type FleetAccount,
   type LoyaltyTransaction,
   type PaymentMethod,
   type SaasPlan,
+  type SaasReferralConfig,
   type ServicePackage,
   type StaffPublic,
   type SupportThread,
@@ -66,14 +83,17 @@ type AppTab =
   | 'profile'
   | 'ops_queue'
   | 'ops_support'
-  | 'admin_dashboard'
-  | 'admin_performance'
+  | 'saas_dashboard'
+  | 'saas_tenants'
+  | 'saas_plans'
+  | 'saas_referral'
   | 'admin_management';
 
 export default function App() {
+  const [demoUid, setDemoUid] = useState<string | null>(() => getDemoSessionUid());
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [rawProfile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
 
   // Domain State
@@ -88,9 +108,15 @@ export default function App() {
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [supportThreads, setSupportThreads] = useState<SupportThread[]>([]);
   const [saasPlans, setSaasPlans] = useState<SaasPlan[]>([]);
+  const [tenants, setTenants] = useState<CarWashTenant[]>(() => getDemoSnapshot().carWashTenants);
+  const [saasReferral, setSaasReferral] = useState<SaasReferralConfig>(
+    () => getDemoSnapshot().saasReferral,
+  );
 
   // Navigation State
-  const [activeTab, setActiveTab] = useState<AppTab>('overview');
+  const [activeTab, setActiveTab] = useState<AppTab>(() =>
+    getDemoSessionUid() === DEMO_CREDENTIALS.admin.uid ? 'saas_dashboard' : 'overview',
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [publicScreen, setPublicScreen] = useState<'landing' | 'auth'>('landing');
@@ -102,6 +128,9 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
+      if (getDemoSessionUid()) {
+        return;
+      }
       if (!user) {
         setProfile(null);
         setProfileLoading(false);
@@ -112,8 +141,58 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  // 1.5 Demo Session Reactive Subscription (local sandbox, never touches Firestore)
+  useEffect(() => {
+    if (!demoUid) return;
+
+    const applySnapshot = () => {
+      const snap = getDemoSnapshot();
+      const activeUser = snap.users.find((u) => u.uid === demoUid) ?? null;
+      if (!activeUser) {
+        clearDemoSession();
+        setDemoUid(null);
+        setProfile(null);
+        setProfileLoading(false);
+        return;
+      }
+
+      setProfile(activeUser);
+      setProfileLoading(false);
+      setServices(snap.services);
+      setStaffList(snap.staffPublic);
+      setPublicReviews(snap.washReviews.filter((r) => r.isPublic));
+      setSaasPlans(snap.saasPlans);
+      setTenants(snap.carWashTenants);
+      setSaasReferral(snap.saasReferral);
+      setFleets(snap.fleets);
+      setVehicles(snap.vehicles);
+      setBookings(snap.bookings);
+      setVouchers(snap.vouchers.filter((v) => v.ownerUid === activeUser.uid));
+      setTransactions(snap.loyaltyTransactions.filter((t) => t.userUid === activeUser.uid));
+      setSupportThreads(snap.supportThreads);
+      setAllUsers(snap.users);
+    };
+
+    applySnapshot();
+    const unsub = subscribeDemoStore(applySnapshot);
+    return unsub;
+  }, [demoUid]);
+
+  // Keep SaaS tenants & referral synced even for real Firebase admin sessions
+  useEffect(() => {
+    if (demoUid) return;
+    const syncSaas = () => {
+      const snap = getDemoSnapshot();
+      setTenants(snap.carWashTenants);
+      setSaasReferral(snap.saasReferral);
+    };
+    syncSaas();
+    return subscribeDemoStore(syncSaas);
+  }, [demoUid]);
+
   // 2. Profile Listener + Auto-complete pending registration if verified
   useEffect(() => {
+    if (demoUid) return;
     if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
       setProfile(null);
       setProfileLoading(false);
@@ -132,7 +211,7 @@ export default function App() {
           // Set sensible default landing tab by role on first load
           setActiveTab((prev) => {
             if (prev !== 'overview') return prev;
-            if (data.role === 'admin') return 'admin_dashboard';
+            if (data.role === 'admin') return 'saas_dashboard';
             if (data.role === 'staff') return 'ops_queue';
             return 'overview';
           });
@@ -180,10 +259,11 @@ export default function App() {
     );
 
     return unsubscribe;
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, demoUid]);
 
   // 2.5 Public Reviews & SaaS Plans Listeners (available on Landing Page too)
   useEffect(() => {
+    if (demoUid) return;
     const unsubReviews = onSnapshot(
       query(
         collection(db, 'washReviews'),
@@ -217,14 +297,15 @@ export default function App() {
       unsubReviews();
       unsubPlans();
     };
-  }, []);
+  }, [demoUid]);
 
   // 3. Domain Subscriptions (gated by verified profile)
-  const uid = profile?.uid ?? '';
-  const role = profile?.role ?? 'client';
+  const uid = rawProfile?.uid ?? '';
+  const role = rawProfile?.role ?? 'client';
   const isStaffOrAdmin = role === 'staff' || role === 'admin';
 
   useEffect(() => {
+    if (demoUid) return;
     if (!uid || !firebaseUser?.emailVerified) return;
 
     const unsubs: (() => void)[] = [];
@@ -380,9 +461,9 @@ export default function App() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [uid, isStaffOrAdmin, firebaseUser?.emailVerified]);
+  }, [uid, isStaffOrAdmin, firebaseUser?.emailVerified, demoUid]);
 
-  if (!authReady || profileLoading) {
+  if (!demoUid && (!authReady || profileLoading)) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="bg-white border border-slate-200 rounded-xl p-6 w-full max-w-sm space-y-3">
@@ -394,8 +475,12 @@ export default function App() {
     );
   }
 
-  if (!firebaseUser || !firebaseUser.emailVerified || !profile) {
-    if (publicScreen === 'landing' && !firebaseUser) {
+  const effectiveProfile =
+    rawProfile ??
+    (demoUid ? getDemoSnapshot().users.find((u) => u.uid === demoUid) ?? null : null);
+
+  if (!effectiveProfile || (!demoUid && (!firebaseUser || !firebaseUser.emailVerified))) {
+    if (publicScreen === 'landing' && !firebaseUser && !demoUid) {
       return (
         <LandingPage
           plans={saasPlans}
@@ -416,12 +501,29 @@ export default function App() {
     return (
       <AuthGate
         firebaseUser={firebaseUser}
-        profile={profile}
+        profile={effectiveProfile}
         selectedPlan={selectedPlan}
-        onBackToLanding={() => setPublicScreen('landing')}
+        onBackToLanding={() => {
+          if (demoUid) {
+            clearDemoSession();
+            setDemoUid(null);
+          }
+          setPublicScreen('landing');
+        }}
         onProfileCreated={(created) => {
+          const activeDemo = getDemoSessionUid();
+          if (activeDemo) {
+            setDemoUid(activeDemo);
+          }
           setProfile(created);
-          if (created.role === 'admin') setActiveTab('admin_dashboard');
+          setProfileLoading(false);
+          setActiveTab(
+            created.role === 'admin'
+              ? 'saas_dashboard'
+              : created.role === 'staff'
+                ? 'ops_queue'
+                : 'overview',
+          );
         }}
       />
     );
@@ -439,27 +541,44 @@ export default function App() {
     );
   }
 
+  const profile: UserProfile = effectiveProfile;
   const ownVehicles = vehicles.filter((v) => v.ownerUid === profile.uid);
   const ownBookings = bookings.filter((b) => b.customerUid === profile.uid);
   const ownFleet = fleets.find((f) => f.ownerUid === profile.uid) ?? null;
+  const ownTenant =
+    tenants.find((t) => t.ownerUid === profile.uid || t.email.toLowerCase() === profile.email.toLowerCase()) ??
+    null;
   const unreadSupportCount = supportThreads.filter((t) => t.unreadByStaff).length;
 
   const clientNav: { id: AppTab; label: string; icon: typeof LayoutDashboard }[] = [
-    { id: 'overview', label: 'Resumo Cliente', icon: LayoutDashboard },
-    { id: 'book', label: 'Agendar Lavagem', icon: CalendarPlus },
-    { id: 'garage', label: 'Garagem & Frota', icon: Car },
+    { id: 'overview', label: 'Resumo & Kanban', icon: LayoutDashboard },
+    { id: 'book', label: 'Novo Atendimento', icon: CalendarPlus },
+    { id: 'garage', label: 'Veículos & Frotas', icon: Car },
     { id: 'history', label: 'Histórico & Avaliações', icon: History },
-    { id: 'loyalty', label: 'Fidelidade & Vouchers', icon: Award },
-    { id: 'profile', label: 'Dados & Pagamento', icon: UserCog },
+    { id: 'loyalty', label: 'Vouchers & Fidelidade', icon: Award },
+    { id: 'profile', label: 'Plano & Dados', icon: UserCog },
   ];
 
-  const opsAdminNav: {
+  const saasAdminNav: {
     id: AppTab;
     label: string;
     icon: typeof LayoutDashboard;
-    adminOnly?: boolean;
     badge?: number;
   }[] = [
+    { id: 'saas_dashboard', label: 'Dashboard SaaS', icon: BarChart3 },
+    { id: 'saas_tenants', label: 'Lavajatos Clientes', icon: Building2, badge: tenants.length },
+    { id: 'saas_plans', label: 'Planos & Funcionalidades', icon: Layers },
+    { id: 'saas_referral', label: 'Link de Indicação', icon: Gift },
+    {
+      id: 'ops_support',
+      label: 'Chat de Suporte',
+      icon: MessageSquare,
+      badge: unreadSupportCount > 0 ? unreadSupportCount : undefined,
+    },
+    { id: 'admin_management', label: 'Utilizadores & Sistema', icon: Shield },
+  ];
+
+  const staffNav: { id: AppTab; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
     { id: 'ops_queue', label: 'Painel Operacional', icon: KanbanSquare },
     {
       id: 'ops_support',
@@ -467,14 +586,7 @@ export default function App() {
       icon: MessageSquare,
       badge: unreadSupportCount > 0 ? unreadSupportCount : undefined,
     },
-    { id: 'admin_dashboard', label: 'Dashboard Financeiro', icon: BarChart3, adminOnly: true },
-    { id: 'admin_performance', label: 'Desempenho Equipa', icon: TrendingUp },
-    { id: 'admin_management', label: 'Gestão & Roles', icon: Shield, adminOnly: true },
   ];
-
-  const visibleOpsAdminNav = opsAdminNav.filter(
-    (item) => !item.adminOnly || profile.role === 'admin',
-  );
 
   const navigateTo = (tab: AppTab) => {
     setActiveTab(tab);
@@ -489,17 +601,19 @@ export default function App() {
             AquaFrota
           </span>
           <p className="text-xs text-slate-500 mt-0.5 truncate">
-            {profile.firstName} {profile.lastName} · {ROLE_LABELS[profile.role]}
+            {ownTenant && profile.role === 'client'
+              ? ownTenant.businessName
+              : `${profile.firstName} ${profile.lastName} · ${ROLE_LABELS[profile.role]}`}
           </p>
         </div>
 
-        {/* Admin & Staff Area */}
-        {isStaffOrAdmin && (
+        {/* SaaS Admin Area (NO car wash bookings/bay queue) */}
+        {profile.role === 'admin' && (
           <div className="space-y-1">
             <p className="px-2 text-[11px] font-semibold text-slate-400">
-              Operações & Administração
+              Plataforma SaaS (Admin)
             </p>
-            {visibleOpsAdminNav.map((item) => {
+            {saasAdminNav.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -528,10 +642,44 @@ export default function App() {
           </div>
         )}
 
-        {/* Client Area */}
-        <div className="space-y-1">
-          <p className="px-2 text-[11px] font-semibold text-slate-400">Área do Cliente</p>
-          {clientNav.map((item) => {
+        {/* Staff Area */}
+        {profile.role === 'staff' && (
+          <div className="space-y-1">
+            <p className="px-2 text-[11px] font-semibold text-slate-400">Operações</p>
+            {staffNav.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTo(item.id)}
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-blue-50 text-blue-700'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && (
+                    <span className="font-mono text-[11px] font-bold text-blue-700 tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Client Car Wash Area (only for client role, not admin SaaS owner) */}
+        {profile.role === 'client' && (
+          <div className="space-y-1">
+            <p className="px-2 text-[11px] font-semibold text-slate-400">Meu Lavajato</p>
+            {clientNav.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -550,11 +698,48 @@ export default function App() {
               </button>
             );
           })}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom Actions */}
       <div className="pt-4 border-t border-slate-200 space-y-1.5">
+        {demoUid && (
+          <div className="mb-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-700">Modo Demonstração</span>
+              <span className="text-[10px] font-mono text-slate-500">
+                {profile.role === 'admin' ? 'Admin' : 'Cliente'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const target = profile.role === 'admin' ? 'client' : 'admin';
+                const nextUser = switchDemoAccount(target);
+                if (nextUser) {
+                  setDemoUid(nextUser.uid);
+                  setActiveTab(target === 'admin' ? 'saas_dashboard' : 'overview');
+                  setMobileMenuOpen(false);
+                }
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-50 rounded-md transition-colors whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {profile.role === 'admin' ? 'Ver Painel Lavajato' : 'Ver Admin SaaS'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => resetDemoDatabase()}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded-md transition-colors whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span>Repor Dados Demo</span>
+            </button>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => setPreviewLandingWhileLoggedIn(true)}
@@ -563,17 +748,29 @@ export default function App() {
           <LayoutDashboard className="w-4 h-4 text-slate-500 shrink-0" />
           <span>Ver Planos & Página Inicial</span>
         </button>
+        {profile.role === 'client' && (
+          <button
+            type="button"
+            onClick={() => setChatDrawerOpen(true)}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <MessageSquare className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>Suporte AquaFrota</span>
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => setChatDrawerOpen(true)}
-          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
-        >
-          <MessageSquare className="w-4 h-4 text-blue-600 shrink-0" />
-          <span>Chat Suporte Cliente</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => logOut()}
+          onClick={() => {
+            if (demoUid) {
+              clearDemoSession();
+              setDemoUid(null);
+              setProfile(null);
+              setActiveTab('overview');
+              setPublicScreen('auth');
+            } else {
+              void logOut();
+            }
+          }}
           className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors whitespace-nowrap"
         >
           <LogOut className="w-4 h-4 shrink-0" />
@@ -626,35 +823,76 @@ export default function App() {
               AquaFrota
             </span>
             <span className="hidden lg:inline text-xs font-medium text-slate-500 truncate">
-              {isStaffOrAdmin && activeTab.startsWith('ops_')
-                ? 'Operações em Tempo Real'
-                : isStaffOrAdmin && activeTab.startsWith('admin_')
-                  ? 'Área de Administração'
-                  : 'Portal do Cliente & Frotas'}
+              {profile.role === 'admin'
+                ? 'Gestão SaaS · Planos & Lavajatos Clientes'
+                : profile.role === 'staff'
+                  ? 'Operações em Tempo Real'
+                  : ownTenant
+                    ? `${ownTenant.businessName} · Plano ${ownTenant.planName}`
+                    : 'Painel do Lavajato'}
             </span>
           </div>
 
-          <div className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-600">
-            <span className="font-mono tabular-nums whitespace-nowrap">
-              {profile.loyaltyPoints} pts disponíveis
-            </span>
+          <div className="hidden md:flex items-center gap-4 text-xs font-medium text-slate-600">
+            {demoUid && (
+              <span className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
+                Demo: {profile.role === 'admin' ? DEMO_CREDENTIALS.admin.email : DEMO_CREDENTIALS.client.email}
+              </span>
+            )}
+            {profile.role === 'client' && (
+              <span className="font-mono tabular-nums whitespace-nowrap">
+                {vouchers.filter((v) => v.status === 'active').length} voucher(s) ativo(s)
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTo('book')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <CalendarPlus className="w-4 h-4" />
-              <span>Agendar</span>
-            </button>
+            {profile.role === 'admin' ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('saas_tenants')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Building2 className="w-4 h-4" />
+                <span>Lavajatos</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigateTo('book')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <CalendarPlus className="w-4 h-4" />
+                <span>Novo Atendimento</span>
+              </button>
+            )}
           </div>
         </header>
 
         {/* Active View Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          {activeTab === 'overview' && (
+          {profile.role === 'admin' && activeTab === 'saas_dashboard' && (
+            <SaasAdminDashboard
+              tenants={tenants}
+              plans={saasPlans}
+              referral={saasReferral}
+              onNavigate={(tab) => navigateTo(tab)}
+            />
+          )}
+
+          {profile.role === 'admin' && activeTab === 'saas_tenants' && (
+            <SaasTenantsView tenants={tenants} plans={saasPlans} referral={saasReferral} />
+          )}
+
+          {profile.role === 'admin' && activeTab === 'saas_plans' && (
+            <SaasPlansManagerView plans={saasPlans} />
+          )}
+
+          {profile.role === 'admin' && activeTab === 'saas_referral' && (
+            <SaasReferralView referral={saasReferral} tenants={tenants} />
+          )}
+
+          {profile.role === 'client' && activeTab === 'overview' && (
             <ClientOverview
               profile={profile}
               vehicles={ownVehicles}
@@ -667,7 +905,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'book' && (
+          {profile.role === 'client' && activeTab === 'book' && (
             <BookingWizard
               profile={profile}
               vehicles={ownVehicles}
@@ -678,15 +916,15 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'garage' && (
+          {profile.role === 'client' && activeTab === 'garage' && (
             <GarageFleetView profile={profile} vehicles={ownVehicles} fleet={ownFleet} />
           )}
 
-          {activeTab === 'history' && (
+          {profile.role === 'client' && activeTab === 'history' && (
             <WashHistoryReviews bookings={ownBookings} publicReviews={publicReviews} />
           )}
 
-          {activeTab === 'loyalty' && (
+          {profile.role === 'client' && activeTab === 'loyalty' && (
             <LoyaltyVouchersView
               profile={profile}
               vouchers={vouchers}
@@ -694,9 +932,11 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'profile' && <ClientProfileSettings profile={profile} />}
+          {profile.role === 'client' && activeTab === 'profile' && (
+            <ClientProfileSettings profile={profile} tenant={ownTenant} />
+          )}
 
-          {activeTab === 'ops_queue' && isStaffOrAdmin && (
+          {activeTab === 'ops_queue' && profile.role === 'staff' && (
             <OpsQueueBoard profile={profile} bookings={bookings} staffList={staffList} />
           )}
 
@@ -705,18 +945,6 @@ export default function App() {
               profile={profile}
               threads={supportThreads}
               allBookings={bookings}
-            />
-          )}
-
-          {activeTab === 'admin_dashboard' && profile.role === 'admin' && (
-            <AdminDashboard bookings={bookings} />
-          )}
-
-          {activeTab === 'admin_performance' && isStaffOrAdmin && (
-            <EmployeePerformanceView
-              staffList={staffList}
-              bookings={bookings}
-              reviews={publicReviews}
             />
           )}
 
